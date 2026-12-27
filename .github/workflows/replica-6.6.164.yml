@@ -115,6 +115,9 @@ jobs:
           grep -m1 '^CONFIG_CC_VERSION_TEXT=' out/.config
           test "$(cat out/include/config/kernel.release)" = "$EXPECT_RELEASE" || { echo "版本串不匹配"; exit 1; }
           grep -q 'r596125' out/.config || { echo "工具链不是 clang-r596125"; exit 1; }
+          echo "=== 指纹 ==="
+          wc -l out/.config
+          sha256sum out/.config out/System.map out/arch/arm64/boot/Image | tee checksums.txt
 
       - name: 上传工件
         uses: actions/upload-artifact@v7
@@ -125,4 +128,5 @@ jobs:
             kernel_workspace/out/.config
             kernel_workspace/out/System.map
             kernel_workspace/out/include/config/kernel.release
-          archive: false
+            kernel_workspace/checksums.txt
+          include-hidden-files: true
