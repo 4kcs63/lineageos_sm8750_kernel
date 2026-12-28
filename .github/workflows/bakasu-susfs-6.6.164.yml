@@ -1,0 +1,170 @@
+name: LineageOS sm8750 6.6.164 + BakaSU + SUSFS (sun / SM8750 / RMX5010)
+
+env:
+  TZ: Asia/Shanghai
+  KERNEL_REPO: https://github.com/LineageOS/android_kernel_oneplus_sm8750.git
+  KERNEL_COMMIT: 2d6daf0b052473a3967e57b2ac3de170656fefe9
+  MODULES_REPO: https://github.com/LineageOS/android_kernel_oneplus_sm8750-modules.git
+  MODULES_COMMIT: 95464088e045bdbe2c81d2f8e27dcfc8698a0df1
+  DEVTREE_REPO: https://github.com/LineageOS/android_kernel_oneplus_sm8750-devicetrees.git
+  DEVTREE_COMMIT: d77b6851f0db0d2dcf8cae500489316353ee51d6
+  CLANG_URL: https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/android17-release/clang-r596125.tar.gz
+  EXPECT_RELEASE: 6.6.164-4k-g2d6daf0b0524
+  BAKASU_COMMIT: 177b01445693d697d8d0bfb03b9a07debbdd9053
+  SUSFS_REF: 27dd26e169d1ccec7b4d48bb2d157aaa90bb18a5
+  SUSFS_BASE: https://gitlab.com/simonpunk/susfs4ksu/-/raw/27dd26e169d1ccec7b4d48bb2d157aaa90bb18a5/kernel_patches
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: bakasu-susfs-6.6.164-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: 释放磁盘空间
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          sudo docker image prune -af || true
+          df -h /
+
+      - name: 安装编译依赖
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential bc bison flex libssl-dev libelf-dev \
+            dwarves zstd lz4 cpio rsync python3 git curl ca-certificates patch
+
+      - name: 拉取 LineageOS sm8750 源码（kernel + modules + devicetrees）
+        run: |
+          mkdir -p kernel_workspace
+          cd kernel_workspace
+          git init kernel
+          git -C kernel remote add origin "$KERNEL_REPO"
+          git -C kernel fetch --depth=1 origin "$KERNEL_COMMIT"
+          git -C kernel checkout --detach FETCH_HEAD
+          echo "kernel HEAD: $(git -C kernel rev-parse HEAD)"
+          git init sm8750-modules
+          git -C sm8750-modules remote add origin "$MODULES_REPO"
+          git -C sm8750-modules fetch --depth=1 origin "$MODULES_COMMIT"
+          git -C sm8750-modules checkout --detach FETCH_HEAD
+          echo "modules HEAD: $(git -C sm8750-modules rev-parse HEAD)"
+          git init sm8750-devicetrees
+          git -C sm8750-devicetrees remote add origin "$DEVTREE_REPO"
+          git -C sm8750-devicetrees fetch --depth=1 origin "$DEVTREE_COMMIT"
+          git -C sm8750-devicetrees checkout --detach FETCH_HEAD
+          echo "devicetrees HEAD: $(git -C sm8750-devicetrees rev-parse HEAD)"
+
+      - name: 下载 clang r596125（Android 22.0.2）
+        run: |
+          cd kernel_workspace
+          mkdir -p toolchain
+          curl -fL --retry 3 --retry-delay 5 -o clang.tar.gz "$CLANG_URL"
+          tar -xzf clang.tar.gz -C toolchain
+          rm -f clang.tar.gz
+          cat toolchain/AndroidVersion.txt
+          toolchain/bin/clang --version
+
+      - name: 打 SUSFS v2.4.0 补丁（simonpunk/susfs4ksu）
+        run: |
+          cd kernel_workspace
+          curl -fL --retry 3 -o susfs.patch \
+            "$SUSFS_BASE/50_add_susfs_in_gki-android15-6.6.patch"
+          curl -fL --retry 3 -o kernel/fs/susfs.c "$SUSFS_BASE/fs/susfs.c"
+          curl -fL --retry 3 -o kernel/include/linux/susfs.h "$SUSFS_BASE/include/linux/susfs.h"
+          curl -fL --retry 3 -o kernel/include/linux/susfs_def.h "$SUSFS_BASE/include/linux/susfs_def.h"
+          sha256sum susfs.patch kernel/fs/susfs.c kernel/include/linux/susfs.h kernel/include/linux/susfs_def.h
+          cd kernel
+          patch -p1 -F 3 < ../susfs.patch
+          echo "SUSFS patch applied"
+
+      - name: 挂接 BakaSU（官方 kernel/setup.sh，锁定 commit）
+        run: |
+          cd kernel_workspace/kernel
+          curl -fsSL "https://raw.githubusercontent.com/Baka-SU/BakaSU/${BAKASU_COMMIT}/kernel/setup.sh" -o /tmp/bakasu_setup.sh
+          sh /tmp/bakasu_setup.sh "$BAKASU_COMMIT"
+          echo "BakaSU HEAD: $(git -C KernelSU rev-parse HEAD)"
+          echo "BakaSU commits: $(git -C KernelSU rev-list --count HEAD)"
+          ls -l drivers/kernelsu
+          tail -3 drivers/Makefile
+          grep -n 'kernelsu' drivers/Kconfig
+
+      - name: 生成内核配置（gki_defconfig + sun_perf + oplus/sun_perf + KSU/SUSFS）
+        run: |
+          cd kernel_workspace
+          export PATH="$PWD/toolchain/bin:$PATH"
+          export LOCALVERSION=
+          KSRC="$PWD/kernel"
+          OUT="$PWD/out"
+          mkdir -p "$OUT"
+          cat > ksu.config <<'EOF'
+          CONFIG_KSU=y
+          CONFIG_KSU_SUSFS=y
+          CONFIG_KSU_MULTI_MANAGER_SUPPORT=y
+          CONFIG_KSU_SUSFS_SUS_PATH=y
+          CONFIG_KSU_SUSFS_SUS_MOUNT=y
+          CONFIG_KSU_SUSFS_SUS_KSTAT=y
+          CONFIG_KSU_SUSFS_SPOOF_UNAME=y
+          CONFIG_KSU_SUSFS_OPEN_REDIRECT=y
+          CONFIG_KSU_SUSFS_SUS_MAP=y
+          CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG=y
+          CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS=y
+          CONFIG_KSU_SUSFS_ENABLE_LOG=y
+          CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER=y
+          CONFIG_LOCALVERSION="-4k-g2d6daf0b0524"
+          # CONFIG_LOCALVERSION_AUTO is not set
+          EOF
+          KM="make -C $KSRC O=$OUT ARCH=arm64 LLVM=1 HOSTCC=gcc HOSTCXX=g++"
+          $KM gki_defconfig
+          ( cd "$OUT" && "$KSRC/scripts/kconfig/merge_config.sh" -m -O . "$OUT/.config" \
+              "$KSRC/arch/arm64/configs/vendor/sun_perf.config" )
+          $KM olddefconfig
+          ( cd "$OUT" && "$KSRC/scripts/kconfig/merge_config.sh" -m -O . "$OUT/.config" \
+              "$KSRC/arch/arm64/configs/vendor/oplus/sun_perf.config" )
+          $KM olddefconfig
+          ( cd "$OUT" && "$KSRC/scripts/kconfig/merge_config.sh" -m -O . "$OUT/.config" "$PWD/ksu.config" )
+          $KM olddefconfig
+          grep -E '^CONFIG_KSU|^CONFIG_LOCALVERSION|CONFIG_CC_VERSION_TEXT' "$OUT/.config"
+
+      - name: 编译 Image
+        run: |
+          cd kernel_workspace
+          export PATH="$PWD/toolchain/bin:$PATH"
+          export LOCALVERSION=
+          make -C "$PWD/kernel" O="$PWD/out" ARCH=arm64 LLVM=1 HOSTCC=gcc HOSTCXX=g++ -j"$(nproc)" Image
+
+      - name: 校验版本串 / KSU / SUSFS
+        run: |
+          cd kernel_workspace
+          echo "kernel.release: $(cat out/include/config/kernel.release)"
+          strings out/arch/arm64/boot/Image | grep -m1 'Linux version' || true
+          strings out/arch/arm64/boot/Image | grep -m1 -i 'susfs' || true
+          ls -lh out/arch/arm64/boot/Image
+          grep -m1 '^CONFIG_CC_VERSION_TEXT=' out/.config
+          grep -E '^CONFIG_KSU|^CONFIG_LOCALVERSION' out/.config
+          test "$(cat out/include/config/kernel.release)" = "$EXPECT_RELEASE" || { echo "版本串不匹配"; exit 1; }
+          grep -q '^CONFIG_KSU=y' out/.config || { echo "KSU 未启用"; exit 1; }
+          grep -q '^CONFIG_KSU_SUSFS=y' out/.config || { echo "SUSFS 未启用"; exit 1; }
+          echo "=== 指纹 ==="
+          wc -l out/.config
+          sha256sum out/.config out/System.map out/arch/arm64/boot/Image out/Module.symvers | tee checksums.txt
+
+      - name: 上传工件
+        uses: actions/upload-artifact@v7
+        with:
+          name: lineageos-sun-6.6.164-bakasu-susfs
+          path: |
+            kernel_workspace/out/arch/arm64/boot/Image
+            kernel_workspace/out/.config
+            kernel_workspace/out/System.map
+            kernel_workspace/out/include/config/kernel.release
+            kernel_workspace/out/Module.symvers
+            kernel_workspace/checksums.txt
+          include-hidden-files: true
