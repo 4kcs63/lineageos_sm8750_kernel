@@ -1,4 +1,4 @@
-name: LineageOS sm8750 6.6.164 + BakaSU + SUSFS + NoMount (sun / SM8750 / RMX5010)
+name: LineageOS sm8750 6.6.164 + BakaSU + SUSFS (sun / SM8750 / RMX5010)
 
 env:
   TZ: Asia/Shanghai
@@ -13,9 +13,6 @@ env:
   BAKASU_COMMIT: 177b01445693d697d8d0bfb03b9a07debbdd9053
   SUSFS_REF: 27dd26e169d1ccec7b4d48bb2d157aaa90bb18a5
   SUSFS_BASE: https://gitlab.com/simonpunk/susfs4ksu/-/raw/27dd26e169d1ccec7b4d48bb2d157aaa90bb18a5/kernel_patches
-  NOMOUNT_COMMIT: 5babbeba6dc87c14e041dcbc31bdb008a175a559
-  NOMOUNT_RAW: https://raw.githubusercontent.com/Bouteillepleine/NoMount-Suite/5babbeba6dc87c14e041dcbc31bdb008a175a559
-  SURGERY_URL: https://raw.githubusercontent.com/Bouteillepleine/kernel_patches/3fde08fee42e403db8bff9f7781b05f68ddff553/scripts/susfs_patch_surgery.py
 
 on:
   workflow_dispatch:
@@ -75,28 +72,7 @@ jobs:
           cat toolchain/AndroidVersion.txt
           toolchain/bin/clang --version
 
-      - name: 打 NoMount-Suite hookless 引擎（VFS 路径重定向）
-        run: |
-          cd kernel_workspace
-          curl -fL --retry 3 -o kernel/fs/nomount.c "$NOMOUNT_RAW/hookless/src/nomount.c"
-          curl -fL --retry 3 -o kernel/fs/nomount.h "$NOMOUNT_RAW/hookless/src/nomount.h"
-          curl -fL --retry 3 -o nomount_integration.patch "$NOMOUNT_RAW/hookless/patches/nomount_kernel_integration.patch"
-          curl -fL --retry 3 -o nomount_fionread.patch "$NOMOUNT_RAW/hookless/patches/nomount_fionread_do_vfs_ioctl.patch"
-          echo "NoMount engine: $(grep -m1 'NM_MODULE_VERSION' kernel/fs/nomount.h)"
-          sha256sum kernel/fs/nomount.c kernel/fs/nomount.h nomount_integration.patch nomount_fionread.patch
-          cd kernel
-          patch -p1 --fuzz=0 < ../nomount_integration.patch
-          patch -p1 --fuzz=0 < ../nomount_fionread.patch
-          grep -n 'config NOMOUNT' fs/Kconfig
-          grep -n 'CONFIG_NOMOUNT' fs/Makefile
-          grep -n 'nm_inode_hidden_from_caller' fs/xattr.c
-          grep -n 'nm_fionread_isize' fs/ioctl.c
-          grep -n 'nm_lock_eof' fs/locks.c
-          grep -n 'nm_open_gate' fs/namei.c
-          grep -n 'vfs_map_meta_override' fs/proc/task_mmu.c
-          echo "NoMount hookless engine applied"
-
-      - name: 打 SUSFS v2.4.0 补丁（NoMount 冲突用 susfs_patch_surgery 调和）
+      - name: 打 SUSFS v2.4.0 补丁（simonpunk/susfs4ksu）
         run: |
           cd kernel_workspace
           curl -fL --retry 3 -o susfs.patch \
@@ -104,22 +80,9 @@ jobs:
           curl -fL --retry 3 -o kernel/fs/susfs.c "$SUSFS_BASE/fs/susfs.c"
           curl -fL --retry 3 -o kernel/include/linux/susfs.h "$SUSFS_BASE/include/linux/susfs.h"
           curl -fL --retry 3 -o kernel/include/linux/susfs_def.h "$SUSFS_BASE/include/linux/susfs_def.h"
-          curl -fL --retry 3 -o susfs_patch_surgery.py "$SURGERY_URL"
-          sha256sum susfs.patch kernel/fs/susfs.c kernel/include/linux/susfs.h kernel/include/linux/susfs_def.h susfs_patch_surgery.py
+          sha256sum susfs.patch kernel/fs/susfs.c kernel/include/linux/susfs.h kernel/include/linux/susfs_def.h
           cd kernel
-          # NoMount 的 show_map_vma()/namei/stat 插入会让 SUSFS 的个别 hunk 上下文失配，
-          # 先 dry-run 找出被拒 hunk，再用 susfs_patch_surgery.py 按内容重定位
-          if ! patch -p1 --fuzz=0 --dry-run < ../susfs.patch > /tmp/susfs_dry.log 2>&1; then
-            echo "--- SUSFS dry-run rejects ---"
-            grep -E 'FAILED|checking file' /tmp/susfs_dry.log | tail -30 || true
-            REJECTS=$(awk '/^checking file /{f=$3} /^Hunk #[0-9]+ FAILED/{n=$2; sub(/#/,"",n); print f":"n}' /tmp/susfs_dry.log | tr '\n' ' ')
-            echo "rejects: $REJECTS"
-            [ -n "$REJECTS" ] || { echo "dry-run 失败但未解析到 FAILED hunk"; exit 1; }
-            python3 ../susfs_patch_surgery.py ../susfs.patch "$PWD" $REJECTS
-            grep -n 'vfs_map_meta_override' fs/proc/task_mmu.c
-            grep -n 'susfs_sus_kstat_spoof_show_map_vma' fs/proc/task_mmu.c
-          fi
-          patch -p1 --fuzz=0 < ../susfs.patch
+          patch -p1 -F 3 < ../susfs.patch
           echo "SUSFS patch applied"
 
       - name: 挂接 BakaSU（官方 kernel/setup.sh，锁定 commit）
@@ -133,7 +96,7 @@ jobs:
           tail -3 drivers/Makefile
           grep -n 'kernelsu' drivers/Kconfig
 
-      - name: 生成内核配置（gki_defconfig + sun_perf + oplus/sun_perf + KSU/SUSFS/NoMount）
+      - name: 生成内核配置（gki_defconfig + sun_perf + oplus/sun_perf + KSU/SUSFS）
         run: |
           cd kernel_workspace
           export PATH="$PWD/toolchain/bin:$PATH"
@@ -143,7 +106,6 @@ jobs:
           mkdir -p "$OUT"
           KSUCFG="$PWD/ksu.config"
           cat > "$KSUCFG" <<'EOF'
-          CONFIG_NOMOUNT=y
           CONFIG_KSU=y
           CONFIG_KSU_SUSFS=y
           CONFIG_KSU_MULTI_MANAGER_SUPPORT=y
@@ -179,7 +141,7 @@ jobs:
           export LOCALVERSION=
           make -C "$PWD/kernel" O="$PWD/out" ARCH=arm64 LLVM=1 HOSTCC=gcc HOSTCXX=g++ -j"$(nproc)" Image
 
-      - name: 校验版本串 / KSU / SUSFS / NoMount
+      - name: 校验版本串 / KSU / SUSFS
         run: |
           cd kernel_workspace
           echo "kernel.release: $(cat out/include/config/kernel.release)"
@@ -187,13 +149,10 @@ jobs:
           strings out/arch/arm64/boot/Image | grep -m1 -i 'susfs' || true
           ls -lh out/arch/arm64/boot/Image
           grep -m1 '^CONFIG_CC_VERSION_TEXT=' out/.config
-          grep -E '^CONFIG_NOMOUNT|^CONFIG_KSU|^CONFIG_LOCALVERSION' out/.config
+          grep -E '^CONFIG_KSU|^CONFIG_LOCALVERSION' out/.config
           test "$(cat out/include/config/kernel.release)" = "$EXPECT_RELEASE" || { echo "版本串不匹配"; exit 1; }
           grep -q '^CONFIG_KSU=y' out/.config || { echo "KSU 未启用"; exit 1; }
           grep -q '^CONFIG_KSU_SUSFS=y' out/.config || { echo "SUSFS 未启用"; exit 1; }
-          grep -q '^CONFIG_NOMOUNT=y' out/.config || { echo "NoMount 未启用"; exit 1; }
-          grep -q 'nm_open_gate\|vfs_map_meta_override' out/System.map || { echo "NoMount 符号缺失"; exit 1; }
-          echo "NoMount symbols: $(grep -c ' nm_\|nomount' out/System.map)"
           echo "=== 指纹 ==="
           wc -l out/.config
           sha256sum out/.config out/System.map out/arch/arm64/boot/Image out/vmlinux.symvers | tee checksums.txt
@@ -201,7 +160,7 @@ jobs:
       - name: 上传工件
         uses: actions/upload-artifact@v7
         with:
-          name: lineageos-sun-6.6.164-bakasu-susfs-nomount
+          name: lineageos-sun-6.6.164-bakasu-susfs
           path: |
             kernel_workspace/out/arch/arm64/boot/Image
             kernel_workspace/out/.config
