@@ -104,7 +104,8 @@ jobs:
           KSRC="$PWD/kernel"
           OUT="$PWD/out"
           mkdir -p "$OUT"
-          cat > ksu.config <<'EOF'
+          KSUCFG="$PWD/ksu.config"
+          cat > "$KSUCFG" <<'EOF'
           CONFIG_KSU=y
           CONFIG_KSU_SUSFS=y
           CONFIG_KSU_MULTI_MANAGER_SUPPORT=y
@@ -129,7 +130,7 @@ jobs:
           ( cd "$OUT" && "$KSRC/scripts/kconfig/merge_config.sh" -m -O . "$OUT/.config" \
               "$KSRC/arch/arm64/configs/vendor/oplus/sun_perf.config" )
           $KM olddefconfig
-          ( cd "$OUT" && "$KSRC/scripts/kconfig/merge_config.sh" -m -O . "$OUT/.config" "$PWD/ksu.config" )
+          ( cd "$OUT" && "$KSRC/scripts/kconfig/merge_config.sh" -m -O . "$OUT/.config" "$KSUCFG" )
           $KM olddefconfig
           grep -E '^CONFIG_KSU|^CONFIG_LOCALVERSION|CONFIG_CC_VERSION_TEXT' "$OUT/.config"
 
