@@ -104,7 +104,7 @@ jobs:
             ' fs/Kconfig > fs/Kconfig.tmp && mv fs/Kconfig.tmp fs/Kconfig
           fi
           # fs/Makefile：追加 obj-$(CONFIG_NOMOUNT) += nomount/
-          grep -q 'nomount' fs/Makefile || printf "\nobj-$(CONFIG_NOMOUNT) += nomount/\n" >> fs/Makefile
+          grep -q 'nomount' fs/Makefile || printf '\nobj-$(CONFIG_NOMOUNT) += nomount/\n' >> fs/Makefile
           echo "--- fs/Kconfig ---"; grep -n 'nomount' fs/Kconfig
           echo "--- fs/Makefile ---"; tail -3 fs/Makefile
           echo "NoMount integrated"
@@ -192,8 +192,8 @@ jobs:
           grep -q '^CONFIG_KSU=y' out/.config || { echo "KSU 未启用"; exit 1; }
           grep -q '^CONFIG_KSU_SUSFS=y' out/.config || { echo "SUSFS 未启用"; exit 1; }
           grep -q '^CONFIG_NOMOUNT=y' out/.config || { echo "NoMount 未启用"; exit 1; }
-          grep -qE 'nomount_init|nm_' out/System.map || { echo "NoMount 符号缺失"; exit 1; }
-          echo "NoMount symbols: $(grep -cE 'nm_|nomount' out/System.map)"
+          grep -qE ' (nomount_init|nm_[a-z_]+)$' out/System.map || { echo "NoMount 符号缺失"; exit 1; }
+          echo "NoMount symbols: $(grep -cE ' (nomount_|nm_)' out/System.map)"
           echo "=== 指纹 ==="
           wc -l out/.config
           sha256sum out/.config out/System.map out/arch/arm64/boot/Image out/vmlinux.symvers | tee checksums.txt
