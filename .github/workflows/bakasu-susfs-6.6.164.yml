@@ -155,7 +155,7 @@ jobs:
           grep -q '^CONFIG_KSU_SUSFS=y' out/.config || { echo "SUSFS 未启用"; exit 1; }
           echo "=== 指纹 ==="
           wc -l out/.config
-          sha256sum out/.config out/System.map out/arch/arm64/boot/Image out/Module.symvers | tee checksums.txt
+          sha256sum out/.config out/System.map out/arch/arm64/boot/Image out/vmlinux.symvers | tee checksums.txt
 
       - name: 上传工件
         uses: actions/upload-artifact@v7
@@ -166,6 +166,6 @@ jobs:
             kernel_workspace/out/.config
             kernel_workspace/out/System.map
             kernel_workspace/out/include/config/kernel.release
-            kernel_workspace/out/Module.symvers
+            kernel_workspace/out/vmlinux.symvers
             kernel_workspace/checksums.txt
           include-hidden-files: true
