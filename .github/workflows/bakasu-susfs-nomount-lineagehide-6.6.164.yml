@@ -1,0 +1,238 @@
+name: LineageOS sm8750 6.6.164 + BakaSU + SUSFS + NoMount(maxsteeel) + Lineage_Hide (sun / SM8750 / RMX5010)
+
+env:
+  TZ: Asia/Shanghai
+  KERNEL_REPO: https://github.com/LineageOS/android_kernel_oneplus_sm8750.git
+  KERNEL_COMMIT: 2d6daf0b052473a3967e57b2ac3de170656fefe9
+  MODULES_REPO: https://github.com/LineageOS/android_kernel_oneplus_sm8750-modules.git
+  MODULES_COMMIT: 95464088e045bdbe2c81d2f8e27dcfc8698a0df1
+  DEVTREE_REPO: https://github.com/LineageOS/android_kernel_oneplus_sm8750-devicetrees.git
+  DEVTREE_COMMIT: d77b6851f0db0d2dcf8cae500489316353ee51d6
+  CLANG_URL: https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/android17-release/clang-r596125.tar.gz
+  EXPECT_RELEASE: 6.6.164-4k-g2d6daf0b0524
+  BAKASU_COMMIT: 177b01445693d697d8d0bfb03b9a07debbdd9053
+  SUSFS_REF: 27dd26e169d1ccec7b4d48bb2d157aaa90bb18a5
+  SUSFS_BASE: https://gitlab.com/simonpunk/susfs4ksu/-/raw/27dd26e169d1ccec7b4d48bb2d157aaa90bb18a5/kernel_patches
+  NOMOUNT_REPO: https://github.com/maxsteeel/nomount.git
+  NOMOUNT_TAG: v2.4.0
+  NOMOUNT_COMMIT: 950d2ca6193d26fcd460e39397c31758e04d06ae
+  LINEAGE_HIDE_COMMIT: fd1aab02e884265c43561c67f214c99be045acd9
+  LINEAGE_HIDE_RAW: https://raw.githubusercontent.com/3515615107/Lineage_Hide/fd1aab02e884265c43561c67f214c99be045acd9
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: bakasu-susfs-nomount-lineagehide-6.6.164-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: 释放磁盘空间
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          sudo docker image prune -af || true
+          df -h /
+
+      - name: 安装编译依赖
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential bc bison flex libssl-dev libelf-dev \
+            dwarves zstd lz4 cpio rsync python3 git curl ca-certificates patch
+
+      - name: 拉取 LineageOS sm8750 源码（kernel + modules + devicetrees）
+        run: |
+          mkdir -p kernel_workspace
+          cd kernel_workspace
+          git init kernel
+          git -C kernel remote add origin "$KERNEL_REPO"
+          git -C kernel fetch --depth=1 origin "$KERNEL_COMMIT"
+          git -C kernel checkout --detach FETCH_HEAD
+          echo "kernel HEAD: $(git -C kernel rev-parse HEAD)"
+          git init sm8750-modules
+          git -C sm8750-modules remote add origin "$MODULES_REPO"
+          git -C sm8750-modules fetch --depth=1 origin "$MODULES_COMMIT"
+          git -C sm8750-modules checkout --detach FETCH_HEAD
+          echo "modules HEAD: $(git -C sm8750-modules rev-parse HEAD)"
+          git init sm8750-devicetrees
+          git -C sm8750-devicetrees remote add origin "$DEVTREE_REPO"
+          git -C sm8750-devicetrees fetch --depth=1 origin "$DEVTREE_COMMIT"
+          git -C sm8750-devicetrees checkout --detach FETCH_HEAD
+          echo "devicetrees HEAD: $(git -C sm8750-devicetrees rev-parse HEAD)"
+
+      - name: 下载 clang r596125（Android 22.0.2）
+        run: |
+          cd kernel_workspace
+          mkdir -p toolchain
+          curl -fL --retry 3 --retry-delay 5 -o clang.tar.gz "$CLANG_URL"
+          tar -xzf clang.tar.gz -C toolchain
+          rm -f clang.tar.gz
+          cat toolchain/AndroidVersion.txt
+          toolchain/bin/clang --version
+
+      - name: 集成 NoMount（maxsteeel/nomount v2.4.0，内置 =y）
+        run: |
+          cd kernel_workspace
+          git init nomount_src
+          git -C nomount_src remote add origin "$NOMOUNT_REPO"
+          git -C nomount_src fetch --depth=1 origin "$NOMOUNT_COMMIT"
+          git -C nomount_src checkout --detach FETCH_HEAD
+          echo "NoMount HEAD: $(git -C nomount_src rev-parse HEAD)"
+          git -C nomount_src describe --tags --always 2>/dev/null || true
+          mkdir -p kernel/fs/nomount
+          cp -f nomount_src/kernel/src/Kconfig nomount_src/kernel/src/Makefile \
+                nomount_src/kernel/src/nomount.c nomount_src/kernel/src/nomount.h kernel/fs/nomount/
+          echo "NoMount files:"; ls -l kernel/fs/nomount/
+          grep -m1 'NOMOUNT_BASE_VERSION' kernel/fs/nomount/nomount.h || true
+          cd kernel
+          # fs/Kconfig：在最后一个 endmenu 前 source "fs/nomount/Kconfig"（与官方 setup.sh 一致）
+          if ! grep -q 'source "fs/nomount/Kconfig"' fs/Kconfig; then
+            awk '
+                /^endmenu/ { last_match = NR }
+                { lines[NR] = $0 }
+                END {
+                    for (i = 1; i <= NR; i++) {
+                        if (i == last_match) print "source \"fs/nomount/Kconfig\""
+                        print lines[i]
+                    }
+                }
+            ' fs/Kconfig > fs/Kconfig.tmp && mv fs/Kconfig.tmp fs/Kconfig
+          fi
+          # fs/Makefile：追加 obj-$(CONFIG_NOMOUNT) += nomount/
+          grep -q 'nomount' fs/Makefile || printf '\nobj-$(CONFIG_NOMOUNT) += nomount/\n' >> fs/Makefile
+          echo "--- fs/Kconfig ---"; grep -n 'nomount' fs/Kconfig
+          echo "--- fs/Makefile ---"; tail -3 fs/Makefile
+          echo "NoMount integrated"
+
+      - name: 打 SUSFS v2.4.0 补丁（simonpunk/susfs4ksu）
+        run: |
+          cd kernel_workspace
+          curl -fL --retry 3 -o susfs.patch \
+            "$SUSFS_BASE/50_add_susfs_in_gki-android15-6.6.patch"
+          curl -fL --retry 3 -o kernel/fs/susfs.c "$SUSFS_BASE/fs/susfs.c"
+          curl -fL --retry 3 -o kernel/include/linux/susfs.h "$SUSFS_BASE/include/linux/susfs.h"
+          curl -fL --retry 3 -o kernel/include/linux/susfs_def.h "$SUSFS_BASE/include/linux/susfs_def.h"
+          sha256sum susfs.patch kernel/fs/susfs.c kernel/include/linux/susfs.h kernel/include/linux/susfs_def.h
+          cd kernel
+          patch -p1 -F 3 < ../susfs.patch
+          echo "SUSFS patch applied"
+
+      - name: 挂接 BakaSU（官方 kernel/setup.sh，锁定 commit）
+        run: |
+          cd kernel_workspace/kernel
+          curl -fsSL "https://raw.githubusercontent.com/Baka-SU/BakaSU/${BAKASU_COMMIT}/kernel/setup.sh" -o /tmp/bakasu_setup.sh
+          sh /tmp/bakasu_setup.sh "$BAKASU_COMMIT"
+          echo "BakaSU HEAD: $(git -C KernelSU rev-parse HEAD)"
+          echo "BakaSU commits: $(git -C KernelSU rev-list --count HEAD)"
+          ls -l drivers/kernelsu
+          tail -3 drivers/Makefile
+          grep -n 'kernelsu' drivers/Kconfig
+
+      - name: 打 Lineage_Hide 补丁（add_sus_lineage_hide.sh + selinux_hide_expand.sh）
+        run: |
+          cd kernel_workspace
+          curl -fL --retry 3 -o add_sus_lineage_hide.sh "$LINEAGE_HIDE_RAW/patchs/add_sus_lineage_hide.sh"
+          curl -fL --retry 3 -o selinux_hide_expand.sh  "$LINEAGE_HIDE_RAW/patchs/selinux_hide_expand.sh"
+          sha256sum add_sus_lineage_hide.sh selinux_hide_expand.sh
+          echo "--- add_sus_lineage_hide.sh ---"
+          sh add_sus_lineage_hide.sh "$PWD/kernel"
+          sh add_sus_lineage_hide.sh --check "$PWD/kernel"
+          echo "--- selinux_hide_expand.sh ---"
+          sh selinux_hide_expand.sh "$PWD/kernel"
+          sh selinux_hide_expand.sh --check "$PWD/kernel"
+          echo "--- verify in tree ---"
+          grep -n 'config KSU_SUSFS_LINEAGE_HIDE' kernel/KernelSU/kernel/Kconfig
+          grep -n 'config KSU_SELINUX_HIDE_EXPAND' kernel/KernelSU/kernel/Kconfig
+          ls -l kernel/include/linux/lineage_hide.h
+          grep -cE 'lineage_hide|nm_inode_hidden' kernel/fs/proc/base.c kernel/fs/seq_file.c || true
+
+      - name: 生成内核配置（gki_defconfig + sun_perf + oplus/sun_perf + KSU/SUSFS/NoMount/LineageHide）
+        run: |
+          cd kernel_workspace
+          export PATH="$PWD/toolchain/bin:$PATH"
+          export LOCALVERSION=
+          KSRC="$PWD/kernel"
+          OUT="$PWD/out"
+          mkdir -p "$OUT"
+          KSUCFG="$PWD/ksu.config"
+          cat > "$KSUCFG" <<'EOF'
+          CONFIG_NOMOUNT=y
+          CONFIG_KSU=y
+          CONFIG_KSU_SUSFS=y
+          CONFIG_KSU_MULTI_MANAGER_SUPPORT=y
+          CONFIG_KSU_SUSFS_SUS_PATH=y
+          CONFIG_KSU_SUSFS_SUS_MOUNT=y
+          CONFIG_KSU_SUSFS_SUS_KSTAT=y
+          CONFIG_KSU_SUSFS_SPOOF_UNAME=y
+          CONFIG_KSU_SUSFS_OPEN_REDIRECT=y
+          CONFIG_KSU_SUSFS_SUS_MAP=y
+          CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG=y
+          CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS=y
+          CONFIG_KSU_SUSFS_ENABLE_LOG=y
+          CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER=y
+          CONFIG_KSU_SUSFS_LINEAGE_HIDE=y
+          CONFIG_KSU_SELINUX_HIDE_EXPAND=y
+          CONFIG_LOCALVERSION="-4k-g2d6daf0b0524"
+          # CONFIG_LOCALVERSION_AUTO is not set
+          EOF
+          KM="make -C $KSRC O=$OUT ARCH=arm64 LLVM=1 HOSTCC=gcc HOSTCXX=g++"
+          $KM gki_defconfig
+          ( cd "$OUT" && "$KSRC/scripts/kconfig/merge_config.sh" -m -O . "$OUT/.config" \
+              "$KSRC/arch/arm64/configs/vendor/sun_perf.config" )
+          $KM olddefconfig
+          ( cd "$OUT" && "$KSRC/scripts/kconfig/merge_config.sh" -m -O . "$OUT/.config" \
+              "$KSRC/arch/arm64/configs/vendor/oplus/sun_perf.config" )
+          $KM olddefconfig
+          ( cd "$OUT" && "$KSRC/scripts/kconfig/merge_config.sh" -m -O . "$OUT/.config" "$KSUCFG" )
+          $KM olddefconfig
+          grep -E '^CONFIG_KSU|^CONFIG_LOCALVERSION|CONFIG_CC_VERSION_TEXT' "$OUT/.config"
+
+      - name: 编译 Image
+        run: |
+          cd kernel_workspace
+          export PATH="$PWD/toolchain/bin:$PATH"
+          export LOCALVERSION=
+          make -C "$PWD/kernel" O="$PWD/out" ARCH=arm64 LLVM=1 HOSTCC=gcc HOSTCXX=g++ -j"$(nproc)" Image
+
+      - name: 校验版本串 / KSU / SUSFS / NoMount / LineageHide
+        run: |
+          cd kernel_workspace
+          echo "kernel.release: $(cat out/include/config/kernel.release)"
+          strings out/arch/arm64/boot/Image | grep -m1 'Linux version' || true
+          strings out/arch/arm64/boot/Image | grep -m1 -i 'susfs' || true
+          ls -lh out/arch/arm64/boot/Image
+          grep -m1 '^CONFIG_CC_VERSION_TEXT=' out/.config
+          grep -E '^CONFIG_NOMOUNT|^CONFIG_KSU|^CONFIG_LOCALVERSION' out/.config
+          test "$(cat out/include/config/kernel.release)" = "$EXPECT_RELEASE" || { echo "版本串不匹配"; exit 1; }
+          grep -q '^CONFIG_KSU=y' out/.config || { echo "KSU 未启用"; exit 1; }
+          grep -q '^CONFIG_KSU_SUSFS=y' out/.config || { echo "SUSFS 未启用"; exit 1; }
+          grep -q '^CONFIG_NOMOUNT=y' out/.config || { echo "NoMount 未启用"; exit 1; }
+          grep -qE ' (nomount_init|nm_[a-z_]+)$' out/System.map || { echo "NoMount 符号缺失"; exit 1; }
+          echo "NoMount symbols: $(grep -cE ' (nomount_|nm_)' out/System.map)"
+          grep -q '^CONFIG_KSU_SUSFS_LINEAGE_HIDE=y' out/.config || { echo "SUSFS_LINEAGE_HIDE 未启用"; exit 1; }
+          grep -q '^CONFIG_KSU_SELINUX_HIDE_EXPAND=y' out/.config || { echo "SELINUX_HIDE_EXPAND 未启用"; exit 1; }
+          echo "LineageHide configs OK"
+          strings out/arch/arm64/boot/Image | grep -m2 -i 'lineage' || true
+          echo "=== 指纹 ==="
+          wc -l out/.config
+          sha256sum out/.config out/System.map out/arch/arm64/boot/Image out/vmlinux.symvers | tee checksums.txt
+
+      - name: 上传工件
+        uses: actions/upload-artifact@v7
+        with:
+          name: lineageos-sun-6.6.164-bakasu-susfs-nomount-lineagehide
+          path: |
+            kernel_workspace/out/arch/arm64/boot/Image
+            kernel_workspace/out/.config
+            kernel_workspace/out/System.map
+            kernel_workspace/out/include/config/kernel.release
+            kernel_workspace/out/vmlinux.symvers
+            kernel_workspace/checksums.txt
+          include-hidden-files: true
