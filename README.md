@@ -16,7 +16,7 @@
 
 ## 使用
 
-Actions → `LineageOS sm8750 6.6.164 内核复刻 (sun / SM8750 / RMX5010)` → Run workflow。
+Actions → `LineageOS sm8750 6.6.164 内核复刻 (pista / SM8750 / RMX5010)` → Run workflow。
 
 产物 artifact：`lineageos-sun-6.6.164-4k`，包含 `Image`、`.config`、`System.map`、`kernel.release`。
 校验步骤会强制检查 `kernel.release == 6.6.164-4k-g2d6daf0b0524` 且 `CONFIG_CC_VERSION_TEXT` 含 `r596125`。
