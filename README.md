@@ -1,6 +1,6 @@
 # LineageOS sm8750 (sun / SM8750) 6.6.164 内核复刻
 
-本仓库用于在 GitHub Actions 上逐字复刻本机（realme RMX5010，代号 `sun`，SoC SM8750）正在运行的内核。
+本仓库用于在 GitHub Actions 上逐字复刻本机（realme RMX5010，代号 `pista`，SoC SM8750）正在运行的内核。
 
 ## 目标指纹（来自本机 `/proc/version` 与 `/proc/config.gz`）
 
