@@ -1,4 +1,4 @@
-name: LineageOS sm8750 6.6.164 + BakaSU + SUSFS (sun / SM8750 / RMX5010)
+name: LineageOS sm8750 6.6.164 + BakaSU + SUSFS (pista / SM8750 / RMX5010)
 
 env:
   TZ: Asia/Shanghai
@@ -160,7 +160,7 @@ jobs:
       - name: 上传工件
         uses: actions/upload-artifact@v7
         with:
-          name: lineageos-sun-6.6.164-bakasu-susfs
+          name: lineageos-pista-6.6.164-bakasu-susfs
           path: |
             kernel_workspace/out/arch/arm64/boot/Image
             kernel_workspace/out/.config

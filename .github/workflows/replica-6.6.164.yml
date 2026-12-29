@@ -1,4 +1,4 @@
-name: LineageOS sm8750 6.6.164 内核复刻 (sun / SM8750 / RMX5010)
+name: LineageOS sm8750 6.6.164 内核复刻 (pista / SM8750 / RMX5010)
 
 env:
   TZ: Asia/Shanghai
@@ -122,7 +122,7 @@ jobs:
       - name: 上传工件
         uses: actions/upload-artifact@v7
         with:
-          name: lineageos-sun-6.6.164-4k
+          name: lineageos-pista-6.6.164-4k
           path: |
             kernel_workspace/out/arch/arm64/boot/Image
             kernel_workspace/out/.config

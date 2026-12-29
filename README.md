@@ -1,4 +1,4 @@
-# LineageOS sm8750 (sun / SM8750) 6.6.164 内核复刻
+# LineageOS sm8750 (pista / SM8750) 6.6.164 内核复刻
 
 本仓库用于在 GitHub Actions 上逐字复刻本机（realme RMX5010，代号 `pista`，SoC SM8750）正在运行的内核。
 
