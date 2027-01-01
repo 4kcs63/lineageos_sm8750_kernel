@@ -10,9 +10,9 @@ env:
   DEVTREE_COMMIT: d77b6851f0db0d2dcf8cae500489316353ee51d6
   CLANG_URL: https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/android17-release/clang-r596125.tar.gz
   EXPECT_RELEASE: 6.6.164-4k-g2d6daf0b0524
-  BAKASU_COMMIT: 177b01445693d697d8d0bfb03b9a07debbdd9053
-  SUSFS_REF: 27dd26e169d1ccec7b4d48bb2d157aaa90bb18a5
-  SUSFS_BASE: https://gitlab.com/simonpunk/susfs4ksu/-/raw/27dd26e169d1ccec7b4d48bb2d157aaa90bb18a5/kernel_patches
+  BAKASU_COMMIT: fb554f32da6171611ef8f99350a593e752d17979
+  SUSFS_REF: 51df29b77b40581f823d322bb3948260049b9060
+  SUSFS_BASE: https://gitlab.com/simonpunk/susfs4ksu/-/raw/51df29b77b40581f823d322bb3948260049b9060/kernel_patches
   NOMOUNT_REPO: https://github.com/maxsteeel/nomount.git
   NOMOUNT_TAG: v2.4.1
   NOMOUNT_COMMIT: 76dd549067e6b17eab588fd16cb88984cbe1f517
